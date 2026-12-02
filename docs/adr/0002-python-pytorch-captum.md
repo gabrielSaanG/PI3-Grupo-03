@@ -36,5 +36,5 @@ O motivo principal é o PyTorch: com os *hooks*, a gente captura a ativação e 
 **Piora:**
 
 - Os resultados dependem da versão do PyTorch e do CUDA (o treino oficial usou `torch 2.11.0+cu128`); outra versão pode mudar levemente os números.
-- O `requirements.txt` não fixa versões, então o ambiente precisa ser conferido manualmente.
+- Só `torch` e `torchvision` têm versão fixa no `requirements.txt`. As outras bibliotecas instalam a versão mais nova compatível, que pode ser diferente da usada pela equipe.
 - A implementação própria do Grad-CAM é mais um código para manter e testar, em vez de usar uma biblioteca pronta.
