@@ -72,7 +72,8 @@ class ProjectPaths:
 def discover_paths(root: Optional[Path] = None) -> ProjectPaths:
     if root is None:
         root = Path(__file__).resolve().parents[2]
-    base = root / "data" / "LIDC-IDRI"
+    # LIDC_DIR permite guardar o dataset fora do projeto (mesma variável do notebook da divisão)
+    base = Path(os.environ["LIDC_DIR"]) if os.environ.get("LIDC_DIR") else root / "data" / "LIDC-IDRI"
     output_root = root / "outputs"
     preprocess_dir = output_root / "preprocessing"
     paths = ProjectPaths(

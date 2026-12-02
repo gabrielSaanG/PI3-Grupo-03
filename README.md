@@ -49,8 +49,8 @@ Os mapas do Grad-CAM e do Integrated Gradients ficam **acima de um mapa aleatór
 
 | Área | Tecnologia |
 |---|---|
-| Linguagem | Python 3.13 (ambiente usado: 3.13.2) |
-| Deep learning | PyTorch 2.11 + torchvision (ResNet50 pré-treinada no ImageNet) |
+| Linguagem | Python 3.11 ou mais novo (o treino oficial usou 3.13.2) |
+| Deep learning | PyTorch 2.11.0 + torchvision 0.26.0, fixados no `requirements.txt` (ResNet50 pré-treinada no ImageNet) |
 | Explicabilidade | Grad-CAM (implementação própria em `src/xai/gradcam.py`) e Captum (Integrated Gradients) |
 | Imagem médica | pydicom (leitura dos DICOM), OpenCV (recortes e máscaras), XML do LIDC (anotações) |
 | Dados e métricas | NumPy, pandas, SciPy, scikit-learn |
@@ -74,7 +74,7 @@ Existem dois caminhos:
 
 ### 4.1 Pré-requisitos
 
-- Python **3.13** e Git.
+- Python **3.11 ou mais novo** e Git. O código e as dependências foram conferidos no 3.11; o treino oficial rodou no 3.13.2.
 - GPU NVIDIA com CUDA (recomendado para o Caminho B; o Caminho A roda em CPU, só que mais devagar).
 - Espaço em disco: o LIDC-IDRI completo tem cerca de **133 GB**.
 
@@ -93,40 +93,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Para usar a GPU, instale o PyTorch com CUDA **antes** do `requirements.txt` (a versão usada no projeto foi a `2.11.0+cu128`):
+O `requirements.txt` fixa `torch==2.11.0` e `torchvision==0.26.0`, que são as versões do treino oficial. Pelo PyPI, essa instalação vem **sem CUDA** no Windows. Para usar a GPU, instale a build com CUDA **antes** do `requirements.txt`:
 
 ```bash
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
 ```
 
-### 4.3 Caminho A: rodar só o notebook de entrega
+### 4.3 Onde ficam os dados (`LIDC_DIR`)
 
-1. Coloque os arquivos recebidos da equipe nestes lugares:
-   - `models/resnet50_v2/best_model.pth` (checkpoint da ResNet50 v2);
-   - `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv`, `xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv` e `metrics_provisorio_v2_todos.csv`;
-   - os DICOM do LIDC-IDRI em `data/LIDC-IDRI/` (só são usados para desenhar os exemplos ao vivo).
-2. Abra o notebook e execute tudo (**Run All**):
-
-```bash
-jupyter notebook notebooks/pipeline_entrega.ipynb
-```
-
-O notebook **não retreina nada**. Ele carrega a ResNet50 v2, gera Grad-CAM e Integrated Gradients em uma amostra do teste e mostra as tabelas, os gráficos e as sobreposições com a máscara do radiologista. Na primeira execução, ele cria um cache das anotações (`outputs/sprint5/matched_annotations_cache.pkl`), o que demora um pouco mais.
-
-### 4.4 Caminho B: reproduzir tudo do zero
-
-**Passo 1: baixar o LIDC-IDRI.** O script baixa as tomografias em lotes pela API pública do TCIA (não precisa de login) e o pacote oficial de XMLs com as anotações. A opção `--no-cleanup` é **obrigatória** aqui, porque o pipeline v2 lê os DICOM originais.
-
-```bash
-python scripts/expand_lidc_dataset.py plan --batch-size 25
-python scripts/expand_lidc_dataset.py run --batch-size 25 --max-gb 8 --no-cleanup
-```
-
-Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada para quando o tamanho estimado passa de `--max-gb`. Os arquivos ficam em `data/LIDC-IDRI/`, e os XMLs ficam em `data/LIDC-IDRI/_xml_official/`. Também é possível baixar a coleção inteira pelo NBIA Data Retriever do TCIA e colocar as pastas `LIDC-IDRI-XXXX` em `data/LIDC-IDRI/`.
-
-> **Atenção (números exatos):** a divisão oficial de **559 pacientes (391/84/84)** foi feita na cópia do LIDC da equipe, que tinha **642 pacientes com tomografia** (até perto do paciente `LIDC-IDRI-0754`). Com um conjunto de pacientes diferente, o pipeline roda normalmente, mas a divisão e os números finais mudam. Ver [RNF-02](docs/requisitos.md#requisitos-não-funcionais-rnf).
-
-**Passo 2 (só se os dados estiverem em outra pasta).** Por padrão, o pipeline procura o LIDC-IDRI em `data/LIDC-IDRI/`. Se você já tem o dataset em outro lugar, aponte para ele com a variável de ambiente `LIDC_DIR` antes de rodar os comandos:
+Por padrão, o projeto guarda e procura o LIDC-IDRI em `data/LIDC-IDRI/`. Para usar outra pasta (por exemplo, um HD externo), defina a variável de ambiente `LIDC_DIR` **antes** de rodar qualquer comando. Ela vale para tudo: o download (`expand_lidc_dataset.py`), a divisão dos pacientes (passos 1 a 4 do Caminho B) e os exemplos ao vivo do notebook de entrega.
 
 ```bash
 # Windows (PowerShell):
@@ -137,7 +113,44 @@ set LIDC_DIR=D:\caminho\para\LIDC-IDRI
 export LIDC_DIR=/caminho/para/LIDC-IDRI
 ```
 
-**Passo 3: rodar o pipeline, nesta ordem.** Todos os comandos são executados na raiz do repositório, com o `.venv` ativado.
+A variável só vale no terminal em que foi definida. Se você abrir o Jupyter, abra a partir desse mesmo terminal.
+
+### 4.4 Caminho A: rodar só o notebook de entrega
+
+> **Só quer ver os resultados?** O notebook de entrega está salvo no repositório com as saídas da última execução da equipe, e as figuras finais estão em [`docs/entrega/figures/`](docs/entrega/figures/). Os caminhos `C:\Users\...` que aparecem nessas saídas são da máquina onde ele rodou.
+
+1. Coloque os arquivos recebidos da equipe nestes lugares:
+
+   | Arquivo | Obrigatório? | Para quê |
+   |---|---|---|
+   | `models/resnet50_v2/best_model.pth` | Sim | Checkpoint da ResNet50 v2 |
+   | `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv` | Sim | Divisão, rótulos e previsões caso a caso |
+   | `outputs/sprint5/xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv`, `metrics_provisorio_v2_todos.csv` | Sim | Métricas de classificação e dos mapas |
+   | `outputs/sprint5/matched_annotations_cache.pkl` | Sim (na prática) | Contornos dos radiologistas. **Sem ele**, o notebook tenta reconstruir as anotações refazendo a divisão do zero, o que exige o LIDC-IDRI inteiro e **igual à cópia da equipe** (na prática, é o passo 1 do Caminho B). |
+   | DICOM dos pacientes de teste, em `data/LIDC-IDRI/` ou em `LIDC_DIR` | Não | Só para desenhar as sobreposições ao vivo (seção 5 do notebook). O notebook acha a fatia certa pelo identificador do DICOM, mesmo que a estrutura de pastas seja diferente da da equipe. Sem os DICOM, ele avisa "DICOM ausente", pula essas imagens e mostra o resto normalmente. |
+
+2. Abra o notebook e execute tudo (**Run All**):
+
+```bash
+jupyter notebook notebooks/pipeline_entrega.ipynb
+```
+
+O notebook **não retreina nada**. Ele carrega a ResNet50 v2, gera Grad-CAM e Integrated Gradients em uma amostra do teste e mostra as tabelas, os gráficos e as sobreposições com a máscara do radiologista.
+
+### 4.5 Caminho B: reproduzir tudo do zero
+
+**Passo 1: baixar o LIDC-IDRI.** O script baixa as tomografias em lotes pela API pública do TCIA (não precisa de login) e o pacote oficial de XMLs com as anotações. A opção `--no-cleanup` é **obrigatória** aqui, porque o pipeline v2 lê os DICOM originais.
+
+```bash
+python scripts/expand_lidc_dataset.py plan --batch-size 25
+python scripts/expand_lidc_dataset.py run --batch-size 25 --max-gb 8 --no-cleanup
+```
+
+Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada para quando o tamanho estimado passa de `--max-gb`. Os arquivos ficam em `data/LIDC-IDRI/` (ou na pasta de `LIDC_DIR`), e os XMLs ficam na subpasta `_xml_official/`. Também é possível baixar a coleção inteira pelo NBIA Data Retriever do TCIA e colocar as pastas `LIDC-IDRI-XXXX` em `data/LIDC-IDRI/`.
+
+> **Atenção (números exatos):** a divisão oficial de **559 pacientes (391/84/84)** foi feita na cópia do LIDC da equipe, que tinha **642 pacientes com tomografia** (até perto do paciente `LIDC-IDRI-0754`). Com um conjunto de pacientes diferente, o pipeline roda normalmente, mas a divisão e os números finais mudam. Ver [RNF-02](docs/requisitos.md#requisitos-não-funcionais-rnf).
+
+**Passo 2: rodar o pipeline, nesta ordem.** Todos os comandos são executados na raiz do repositório, com o `.venv` ativado.
 
 | # | Comando | O que faz | O que gera |
 |---|---|---|---|
@@ -149,11 +162,11 @@ export LIDC_DIR=/caminho/para/LIDC-IDRI
 | 6 | `python scripts/sprint5_xai_v2.py` | Gera os mapas (Grad-CAM, IG, aleatório, centrado) e mede IoU, Dice e Pointing Game | `outputs/sprint5/xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv`, figuras em `docs/entrega/figures/` |
 | 7 | `python scripts/sprint6_v2_adebayo.py` (opcional) | Teste de sanidade de Adebayo | `outputs/sprint6/adebayo_v2_*.csv` |
 | 8 | `python scripts/sprint6_v2_shift_pleura.py` (opcional) | Teste de deslocamento e análise de pleura/oclusão | `outputs/sprint6/deslocamento_v2_per_case.csv`, `pleura_v2_per_case.csv` |
-| 9 | `jupyter notebook notebooks/pipeline_entrega.ipynb` | Notebook de entrega (igual ao Caminho A) | Tabelas, gráficos e sobreposições |
+| 9 | `jupyter notebook notebooks/pipeline_entrega.ipynb` | Notebook de entrega (igual ao Caminho A); na primeira execução, ele cria o cache `outputs/sprint5/matched_annotations_cache.pkl` | Tabelas, gráficos e sobreposições |
 
 Os passos 2 e 4 são os mais demorados, porque treinam redes. Os outros usam só inferência.
 
-### 4.5 Estrutura do repositório
+### 4.6 Estrutura do repositório
 
 ```text
 notebooks/pipeline_entrega.ipynb   ← notebook de entrega

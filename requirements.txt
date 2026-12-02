@@ -1,11 +1,15 @@
+# Python >= 3.11 (o treino oficial usou 3.13.2).
+# torch e torchvision ficam fixos na versão do treino oficial da ResNet50 v2
+# (models/resnet50_v2/config.json); outra versão pode mudar levemente os números.
+# Para GPU, instale antes a build com CUDA (ver README, seção 4.2).
 numpy
 pandas
 matplotlib
 seaborn
 Pillow
 tqdm
-torch
-torchvision
+torch==2.11.0
+torchvision==0.26.0
 scikit-learn
 opencv-python
 pydicom

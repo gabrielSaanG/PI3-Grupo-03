@@ -56,7 +56,7 @@ Qualidades do sistema, cada uma com um número que pode ser conferido.
 | RNF-08 | **Rastreabilidade dos números:** **100%** dos resultados publicados informam a unidade (nódulo ou recorte), a divisão e o modelo (v2 oficial ou ensemble histórico). | Alta | README, `docs/entrega/`, registro de experimentos |
 | RNF-09 | **Resolução da comparação:** mapas e máscaras são comparados na mesma grade de **224 × 224** pixels, em um recorte de **64 mm** (≈ 0,29 mm por pixel). | Alta | `scripts/sprint5_xai_v2.py` |
 | RNF-10 | **Privacidade:** **0** arquivos de imagem de paciente no repositório; só dados públicos e anonimizados do TCIA, mantidos localmente. | Alta | `.gitignore` (`data/`, `*.dcm`), [ADR 0007](adr/0007-dados-e-pesos-fora-do-git.md) |
-| RNF-11 | **Ambiente:** o projeto roda em Python **3.13** com PyTorch **2.11**, as mesmas versões do treino oficial. | Média | `models/resnet50_v2/config.json`, `auditoria_dataset/evidencias/ambiente.txt` |
+| RNF-11 | **Ambiente:** o projeto instala e roda em Python **3.11 ou mais novo**, com PyTorch **2.11.0** e torchvision **0.26.0** fixados (as versões do treino oficial). | Média | `requirements.txt`, `models/resnet50_v2/config.json` |
 
 ---
 
