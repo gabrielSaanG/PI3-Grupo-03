@@ -20,7 +20,7 @@ import nbformat
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-NOTEBOOK = ROOT / "notebooks" / "03-resnet50-sprint3.ipynb"
+NOTEBOOK = ROOT / "archive" / "notebooks" / "03-resnet50-sprint3.ipynb"
 OUT = ROOT / "outputs" / "sprint3"
 STOP_MARKER = "VERIFICAÇÃO DE DATA LEAKAGE"
 

@@ -91,7 +91,6 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-pip install nbformat jupyter
 ```
 
 Para usar a GPU, instale o PyTorch com CUDA **antes** do `requirements.txt` (a versão usada no projeto foi a `2.11.0+cu128`):
@@ -127,25 +126,15 @@ Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada p
 
 > **Atenção (números exatos):** a divisão oficial de **559 pacientes (391/84/84)** foi feita na cópia do LIDC da equipe, que tinha **642 pacientes com tomografia** (até perto do paciente `LIDC-IDRI-0754`). Com um conjunto de pacientes diferente, o pipeline roda normalmente, mas a divisão e os números finais mudam. Ver [RNF-02](docs/requisitos.md#requisitos-não-funcionais-rnf).
 
-**Passo 2: apontar o notebook da divisão para a sua pasta de dados.** A divisão por paciente é feita pelo notebook `archive/notebooks/03-resnet50-sprint3.ipynb`, que os scripts executam por dentro. Na célula de configuração (a 5ª célula), troque a linha:
-
-```python
-DICOM_PATH = Path(r"D:\datasetLIDC_completo\LIDC-IDRI")
-```
-
-por:
-
-```python
-DICOM_PATH = _PROJECT_ROOT / "data" / "LIDC-IDRI"
-```
-
-Depois, copie o notebook editado para a pasta `notebooks/`, porque o script de auditoria procura por ele lá:
+**Passo 2 (só se os dados estiverem em outra pasta).** Por padrão, o pipeline procura o LIDC-IDRI em `data/LIDC-IDRI/`. Se você já tem o dataset em outro lugar, aponte para ele com a variável de ambiente `LIDC_DIR` antes de rodar os comandos:
 
 ```bash
-# Windows:
-copy archive\notebooks\03-resnet50-sprint3.ipynb notebooks\
+# Windows (PowerShell):
+$env:LIDC_DIR = "D:\caminho\para\LIDC-IDRI"
+# Windows (cmd):
+set LIDC_DIR=D:\caminho\para\LIDC-IDRI
 # Linux / macOS:
-cp archive/notebooks/03-resnet50-sprint3.ipynb notebooks/
+export LIDC_DIR=/caminho/para/LIDC-IDRI
 ```
 
 **Passo 3: rodar o pipeline, nesta ordem.** Todos os comandos são executados na raiz do repositório, com o `.venv` ativado.
@@ -153,7 +142,7 @@ cp archive/notebooks/03-resnet50-sprint3.ipynb notebooks/
 | # | Comando | O que faz | O que gera |
 |---|---|---|---|
 | 1 | `python scripts/audit_split_leakage.py` | Refaz a divisão por paciente (seed 42) e confere se há sobreposição entre treino, validação e teste | `outputs/sprint3/split_summary.csv`, `split_intersection.csv`, `dicom_index.csv` |
-| 2 | `jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/03-resnet50-sprint3.ipynb` | Treina a ResNet50 v1, que é usada como referência pelo passo 4 | `models/resnet50/resnet50_sprint3_best.pth` |
+| 2 | `jupyter nbconvert --to notebook --execute --output-dir outputs/notebooks --ExecutePreprocessor.timeout=-1 archive/notebooks/03-resnet50-sprint3.ipynb` | Treina a ResNet50 v1, que é usada como referência pelo passo 4 (a cópia executada do notebook vai para `outputs/notebooks/`, sem alterar o original) | `models/resnet50/resnet50_sprint3_best.pth` |
 | 3 | `python scripts/sprint5_predictions.py --skip-cnn` | Grava o manifesto da divisão e as previsões da v1 com os IDs de cada caso | `outputs/sprint5/split_manifest.csv`, `preds_val_resnet50.csv`, `preds_test_resnet50.csv` |
 | 4 | `python scripts/sprint5_retrain_resnet50.py` | Aplica o rótulo por consenso e treina o **modelo oficial (ResNet50 v2)** | `models/resnet50_v2/best_model.pth`, `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv` |
 | 5 | `python scripts/sprint5_evaluate.py --pred resnet50_v2=outputs/sprint5/preds_test_resnet50_v2.csv --val resnet50_v2=outputs/sprint5/preds_val_resnet50_v2.csv --manifest outputs/sprint5/split_manifest_v2.csv --status provisorio --tag v2_todos` | Calcula as métricas por nódulo com IC 95% por bootstrap de pacientes | `outputs/sprint5/metrics_provisorio_v2_todos.csv` |
