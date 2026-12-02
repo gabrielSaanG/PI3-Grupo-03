@@ -1,74 +1,224 @@
-# Projeto Integrador III — Grupo 3
+# Explicabilidade em nódulos pulmonares (LIDC-IDRI)
 
-## Explicabilidade em nódulos pulmonares (LIDC-IDRI)
+**Projeto Integrador de Extensão III, Grupo 3.** Tema: Explicabilidade e Visualização em imagens de câncer de pulmão.
 
-**Pergunta que o projeto responde:**
+> **Aviso:** este é um projeto acadêmico de pesquisa. Os modelos **não** devem ser usados em decisões clínicas.
+
+---
+
+## 1. Nome e descrição
+
+### O problema
+
+Um modelo de IA pode classificar um nódulo pulmonar corretamente (benigno × maligno) **sem estar olhando para o nódulo**. Ele pode ter aprendido a usar o fundo, a parede do tórax, o tamanho do recorte ou outros atalhos. Medir só a acurácia não mostra isso.
+
+Por isso, este projeto treina um classificador de nódulos em tomografias de tórax, gera **mapas de explicabilidade (XAI)** que mostram onde o modelo "olhou" e compara esses mapas com as regiões que os **radiologistas** marcaram como nódulo.
+
+**Pergunta de pesquisa:**
 
 > As regiões que o modelo destaca para classificar um nódulo pulmonar correspondem ao nódulo anotado pelos radiologistas?
 
-Entrada única da entrega: [`notebooks/pipeline_entrega.ipynb`](notebooks/pipeline_entrega.ipynb).
+### Para quem
+
+- **Pesquisadores e estudantes de IA aplicada à imagem médica** que querem avaliar se um método de XAI (Grad-CAM, Integrated Gradients) é confiável antes de usá-lo como "prova" de que um modelo funciona.
+- **Professores e avaliadores do Projeto Integrador**, que precisam reproduzir o experimento sem depender da equipe.
+
+### Resultado em uma frase
+
+Os mapas do Grad-CAM e do Integrated Gradients ficam **acima de um mapa aleatório**, mas **perdem para um mapa "centrado"** (que só marca o meio do recorte, sem aprender nada), porque todo recorte já tem o nódulo no centro. Eles só ganham do mapa centrado quando o nódulo é deslocado para fora do meio. Ou seja, um IoU alto **sozinho** não prova que a rede olha para o nódulo. Detalhes em [`docs/entrega/`](docs/entrega/) e no notebook de entrega.
 
 ---
 
-## Como rodar
+## 2. Funcionalidades principais
 
-```text
+| # | Funcionalidade | Onde está |
+|---|---|---|
+| 1 | **Download do LIDC-IDRI em lotes** pela API pública do TCIA, sem baixar os 133 GB de uma vez | `scripts/expand_lidc_dataset.py`, `src/lidc/` |
+| 2 | **Divisão por paciente** (391 treino / 84 validação / 84 teste, seed 42) com **auditoria de vazamento** em 5 níveis (paciente, exame, série, fatia, nódulo) | `scripts/audit_split_leakage.py`, `auditoria_dataset/` |
+| 3 | **Rótulo por consenso** dos radiologistas e agrupamento das marcações em "nódulo físico" | `scripts/sprint5_retrain_resnet50.py` |
+| 4 | **Classificação** benigno × maligno com **ResNet50** (modelo oficial v2) | `scripts/sprint5_retrain_resnet50.py`, `models/resnet50_v2/` |
+| 5 | **Métricas por nódulo com IC 95%** (bootstrap por paciente, 1.000 reamostragens) e comparação com o baseline "sempre maligno" | `scripts/sprint5_evaluate.py` |
+| 6 | **Mapas de explicabilidade:** Grad-CAM e Integrated Gradients, mais duas linhas de base (mapa aleatório e mapa centrado) | `scripts/sprint5_xai_v2.py`, `src/xai/` |
+| 7 | **Avaliação dos mapas** contra a máscara do radiologista: IoU, Dice, Pointing Game e distância do pico | `scripts/sprint5_xai_v2.py` |
+| 8 | **Testes de sanidade:** Adebayo (pesos aleatorizados e rótulos embaralhados), deslocamento do nódulo e análise de pleura | `scripts/sprint6_v2_adebayo.py`, `scripts/sprint6_v2_shift_pleura.py` |
+| 9 | **Notebook de entrega** que carrega o modelo (sem retreinar), gera os mapas ao vivo e mostra tabelas, gráficos e imagens | `notebooks/pipeline_entrega.ipynb` |
+
+---
+
+## 3. Tecnologias usadas
+
+| Área | Tecnologia |
+|---|---|
+| Linguagem | Python 3.13 (ambiente usado: 3.13.2) |
+| Deep learning | PyTorch 2.11 + torchvision (ResNet50 pré-treinada no ImageNet) |
+| Explicabilidade | Grad-CAM (implementação própria em `src/xai/gradcam.py`) e Captum (Integrated Gradients) |
+| Imagem médica | pydicom (leitura dos DICOM), OpenCV (recortes e máscaras), XML do LIDC (anotações) |
+| Dados e métricas | NumPy, pandas, SciPy, scikit-learn |
+| Visualização | matplotlib, seaborn |
+| Notebooks | Jupyter, nbformat |
+| Dataset | [LIDC-IDRI](https://www.cancerimagingarchive.net/collection/lidc-idri/) (The Cancer Imaging Archive, público) |
+| Hardware usado no treino | GPU NVIDIA GeForce RTX 3050 Laptop (CUDA 12.8) |
+
+As decisões por trás dessas escolhas estão nos [ADRs](#6-requisitos-e-decisões-técnicas).
+
+---
+
+## 4. Como instalar e executar
+
+Existem dois caminhos:
+
+- **Caminho A (rápido, sem retreinar):** você já tem o checkpoint do modelo e os arquivos de `outputs/sprint5/`. Abre o notebook de entrega e roda.
+- **Caminho B (completo, do zero):** baixa os dados, refaz a divisão, treina o modelo e gera todos os resultados. Leva **várias horas** e precisa de GPU.
+
+> **Por que existem dois caminhos?** Os pesos do modelo (`*.pth`), os dados do LIDC e os arquivos gerados (`outputs/`) **não ficam no Git**, porque são grandes e regeneráveis (ver [ADR 0007](docs/adr/0007-dados-e-pesos-fora-do-git.md)). Quem não recebeu esses arquivos da equipe precisa seguir o Caminho B.
+
+### 4.1 Pré-requisitos
+
+- Python **3.13** e Git.
+- GPU NVIDIA com CUDA (recomendado para o Caminho B; o Caminho A roda em CPU, só que mais devagar).
+- Espaço em disco: o LIDC-IDRI completo tem cerca de **133 GB**.
+
+### 4.2 Instalação (os dois caminhos)
+
+```bash
+git clone https://github.com/gabrielSaanG/PI3-Grupo-03.git
+cd PI3-Grupo-03
+
 python -m venv .venv
+# Windows:
 .venv\Scripts\activate
+# Linux / macOS:
+source .venv/bin/activate
+
 pip install -r requirements.txt
+pip install nbformat jupyter
 ```
 
-1. Coloque o checkpoint em `models/resnet50_v2/best_model.pth` (pesos não entram no Git).
-2. Garanta DICOM local em `data/LIDC-IDRI/` e os CSVs já gerados em `outputs/sprint5/` (ou regenere com os scripts do pipeline).
-3. Abra e execute **Run All** em `notebooks/pipeline_entrega.ipynb`.
+Para usar a GPU, instale o PyTorch com CUDA **antes** do `requirements.txt` (a versão usada no projeto foi a `2.11.0+cu128`):
 
-O notebook **não retreina**. Ele carrega a ResNet50 v2, aplica o tratamento de dados do pipeline v2, gera Grad-CAM e Integrated Gradients em uma amostra do teste e, no final, mostra tabelas, gráficos e overlays com a ROI do radiologista.
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
 
----
+### 4.3 Caminho A: rodar só o notebook de entrega
 
-## Pipeline v2 (resumo)
+1. Coloque os arquivos recebidos da equipe nestes lugares:
+   - `models/resnet50_v2/best_model.pth` (checkpoint da ResNet50 v2);
+   - `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv`, `xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv` e `metrics_provisorio_v2_todos.csv`;
+   - os DICOM do LIDC-IDRI em `data/LIDC-IDRI/` (só são usados para desenhar os exemplos ao vivo).
+2. Abra o notebook e execute tudo (**Run All**):
 
-| Etapa | Decisão |
-|------|---------|
-| Dados | LIDC-IDRI, split por paciente **559** (391 / 84 / 84), seed 42 |
-| Rótulo | consenso por nódulo físico; maligno se média ≥ 3,5; ambíguos (2,5–3,5) fora do treino/val |
-| Crop | **64 mm** centrados na ROI → **224×224**, HU [-1000, 400] |
-| Modelo | ResNet50 (ImageNet) → 2 classes — `models/resnet50_v2/` |
-| XAI | Grad-CAM (`layer4`) + Integrated Gradients (+ baselines aleatório e centrado) |
-| Métricas | IoU / Dice (limiar da validação), Pointing Game (±4,3 mm), distância do pico |
+```bash
+jupyter notebook notebooks/pipeline_entrega.ipynb
+```
 
-Figuras e índice da entrega: [`docs/entrega/`](docs/entrega/). Scripts de reprodução: `scripts/sprint5_*.py`, `scripts/sprint6_*.py`.
+O notebook **não retreina nada**. Ele carrega a ResNet50 v2, gera Grad-CAM e Integrated Gradients em uma amostra do teste e mostra as tabelas, os gráficos e as sobreposições com a máscara do radiologista. Na primeira execução, ele cria um cache das anotações (`outputs/sprint5/matched_annotations_cache.pkl`), o que demora um pouco mais.
 
----
+### 4.4 Caminho B: reproduzir tudo do zero
 
-## Estrutura
+**Passo 1: baixar o LIDC-IDRI.** O script baixa as tomografias em lotes pela API pública do TCIA (não precisa de login) e o pacote oficial de XMLs com as anotações. A opção `--no-cleanup` é **obrigatória** aqui, porque o pipeline v2 lê os DICOM originais.
+
+```bash
+python scripts/expand_lidc_dataset.py plan --batch-size 25
+python scripts/expand_lidc_dataset.py run --batch-size 25 --max-gb 8 --no-cleanup
+```
+
+Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada para quando o tamanho estimado passa de `--max-gb`. Os arquivos ficam em `data/LIDC-IDRI/`, e os XMLs ficam em `data/LIDC-IDRI/_xml_official/`. Também é possível baixar a coleção inteira pelo NBIA Data Retriever do TCIA e colocar as pastas `LIDC-IDRI-XXXX` em `data/LIDC-IDRI/`.
+
+> **Atenção (números exatos):** a divisão oficial de **559 pacientes (391/84/84)** foi feita na cópia do LIDC da equipe, que tinha **642 pacientes com tomografia** (até perto do paciente `LIDC-IDRI-0754`). Com um conjunto de pacientes diferente, o pipeline roda normalmente, mas a divisão e os números finais mudam. Ver [RNF-02](docs/requisitos.md#requisitos-não-funcionais-rnf).
+
+**Passo 2: apontar o notebook da divisão para a sua pasta de dados.** A divisão por paciente é feita pelo notebook `archive/notebooks/03-resnet50-sprint3.ipynb`, que os scripts executam por dentro. Na célula de configuração (a 5ª célula), troque a linha:
+
+```python
+DICOM_PATH = Path(r"D:\datasetLIDC_completo\LIDC-IDRI")
+```
+
+por:
+
+```python
+DICOM_PATH = _PROJECT_ROOT / "data" / "LIDC-IDRI"
+```
+
+Depois, copie o notebook editado para a pasta `notebooks/`, porque o script de auditoria procura por ele lá:
+
+```bash
+# Windows:
+copy archive\notebooks\03-resnet50-sprint3.ipynb notebooks\
+# Linux / macOS:
+cp archive/notebooks/03-resnet50-sprint3.ipynb notebooks/
+```
+
+**Passo 3: rodar o pipeline, nesta ordem.** Todos os comandos são executados na raiz do repositório, com o `.venv` ativado.
+
+| # | Comando | O que faz | O que gera |
+|---|---|---|---|
+| 1 | `python scripts/audit_split_leakage.py` | Refaz a divisão por paciente (seed 42) e confere se há sobreposição entre treino, validação e teste | `outputs/sprint3/split_summary.csv`, `split_intersection.csv`, `dicom_index.csv` |
+| 2 | `jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 notebooks/03-resnet50-sprint3.ipynb` | Treina a ResNet50 v1, que é usada como referência pelo passo 4 | `models/resnet50/resnet50_sprint3_best.pth` |
+| 3 | `python scripts/sprint5_predictions.py --skip-cnn` | Grava o manifesto da divisão e as previsões da v1 com os IDs de cada caso | `outputs/sprint5/split_manifest.csv`, `preds_val_resnet50.csv`, `preds_test_resnet50.csv` |
+| 4 | `python scripts/sprint5_retrain_resnet50.py` | Aplica o rótulo por consenso e treina o **modelo oficial (ResNet50 v2)** | `models/resnet50_v2/best_model.pth`, `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv` |
+| 5 | `python scripts/sprint5_evaluate.py --pred resnet50_v2=outputs/sprint5/preds_test_resnet50_v2.csv --val resnet50_v2=outputs/sprint5/preds_val_resnet50_v2.csv --manifest outputs/sprint5/split_manifest_v2.csv --status provisorio --tag v2_todos` | Calcula as métricas por nódulo com IC 95% por bootstrap de pacientes | `outputs/sprint5/metrics_provisorio_v2_todos.csv` |
+| 6 | `python scripts/sprint5_xai_v2.py` | Gera os mapas (Grad-CAM, IG, aleatório, centrado) e mede IoU, Dice e Pointing Game | `outputs/sprint5/xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv`, figuras em `docs/entrega/figures/` |
+| 7 | `python scripts/sprint6_v2_adebayo.py` (opcional) | Teste de sanidade de Adebayo | `outputs/sprint6/adebayo_v2_*.csv` |
+| 8 | `python scripts/sprint6_v2_shift_pleura.py` (opcional) | Teste de deslocamento e análise de pleura/oclusão | `outputs/sprint6/deslocamento_v2_per_case.csv`, `pleura_v2_per_case.csv` |
+| 9 | `jupyter notebook notebooks/pipeline_entrega.ipynb` | Notebook de entrega (igual ao Caminho A) | Tabelas, gráficos e sobreposições |
+
+Os passos 2 e 4 são os mais demorados, porque treinam redes. Os outros usam só inferência.
+
+### 4.5 Estrutura do repositório
 
 ```text
-notebooks/pipeline_entrega.ipynb   ← entrega
-models/resnet50_v2/                ← config + histórico (+ checkpoint local)
+notebooks/pipeline_entrega.ipynb   ← notebook de entrega
+models/resnet50_v2/                ← config.json + histórico de treino (+ checkpoint local)
 src/xai/                           ← Grad-CAM reutilizável
-scripts/                           ← reprodução do pipeline / XAI
-docs/entrega/                      ← figuras e índice da entrega final
-auditoria_dataset/                 ← auditoria do split/rótulo
-archive/                           ← material legado (inclui notas antigas por sprint)
-data/                              ← LIDC local (gitignored)
-outputs/                           ← manifests, métricas, cache (gitignored)
+src/lidc/                          ← download e pré-processamento do LIDC-IDRI
+scripts/                           ← pipeline de reprodução (dados, treino, métricas, XAI)
+docs/requisitos.md                 ← requisitos do sistema
+docs/adr/                          ← decisões técnicas (ADRs)
+docs/entrega/                      ← figuras da entrega final
+auditoria_dataset/                 ← auditoria da divisão e do rótulo
+archive/                           ← material das sprints anteriores (CNN própria, fusão, notas)
+data/                              ← LIDC-IDRI local (fora do Git)
+outputs/                           ← manifestos, previsões e métricas (fora do Git)
 ```
 
-Material antigo (CNN custom, fusion, stubs, notas de sprint, etc.) está em [`archive/`](archive/README.md).
+---
+
+## 5. Equipe e papéis
+
+| Papel | Integrante | Responsabilidade |
+|---|---|---|
+| P1 | **Gabriel Aragão** | Scrum Master; dono do modelo oficial (ResNet50 v2), treino e previsões |
+| P2 | **Débora Bus Cristaldo** | Avaliação da explicabilidade (IoU, Pointing Game, exemplos visuais) |
+| P3 | **Matheus Gava** | Dataset e auditoria: funil de pacientes, divisão sem vazamento, vazamento da ficha do radiologista |
+| P4 | **João Emilio Nicolau** | Calibração (ECE, temperature scaling) e reprodutibilidade do ambiente |
+| P5 | **André Thiago Malher** | Modelo comparativo (ensemble multiescala, histórico) |
+| P6 | **Wesley Oechsler** | Registro de experimentos, documentação e apresentações |
 
 ---
 
-## Resultado (leitura curta)
+## 6. Requisitos e decisões técnicas
 
-Com crops centrados no nódulo, IoU alto **sozinho** não prova localização: o mapa centrado (sem aprendizado) passa de IoU 0,40. No teste do v2 (provisório), Grad-CAM e IG ficam abaixo desse baseline; o Grad-CAM frequentemente destaca pleura/parede. A pergunta do projeto exige comparar com o centrado e com os testes de deslocamento / Adebayo.
+**Requisitos:** [`docs/requisitos.md`](docs/requisitos.md) (funcionais, não funcionais e de domínio, com prioridade).
 
-Figuras: [`docs/entrega/figures/`](docs/entrega/figures/).
+**ADRs (Architecture Decision Records):**
+
+| ADR | Decisão |
+|---|---|
+| [0001](docs/adr/0001-arquitetura-pipeline-scripts-e-notebook.md) | Arquitetura: pipeline em etapas (KDD) com scripts, módulos em `src/` e um notebook de entrega |
+| [0002](docs/adr/0002-python-pytorch-captum.md) | Linguagem e framework: Python + PyTorch + Captum |
+| [0003](docs/adr/0003-lidc-idri-e-divisao-por-paciente.md) | Dados: LIDC-IDRI com divisão por paciente (559 pacientes, 391/84/84) |
+| [0004](docs/adr/0004-rotulo-por-consenso-dos-radiologistas.md) | Rótulo por consenso: maligno se a média dos leitores for ≥ 3,5 |
+| [0005](docs/adr/0005-resnet50-v2-como-modelo-oficial.md) | Modelo oficial: ResNet50 v2 (o ensemble fica como histórico) |
+| [0006](docs/adr/0006-gradcam-e-integrated-gradients-com-linhas-de-base.md) | Explicabilidade: Grad-CAM + Integrated Gradients, com mapa aleatório e mapa centrado como linhas de base |
+| [0007](docs/adr/0007-dados-e-pesos-fora-do-git.md) | Armazenamento: dados, pesos e saídas fora do Git |
 
 ---
 
-## Observação
+## Licença e referências
 
-Projeto acadêmico. Resultados **provisórios** (uma semente, sem ensemble). Não usar para diagnóstico clínico.
+Código sob a licença [MIT](LICENSE). Dados do LIDC-IDRI sob os termos do TCIA.
 
-**Tema:** Processamento de imagens de câncer de pulmão · **Foco:** XAI (Grad-CAM + IG)
+- Armato III et al. (2011). *The Lung Image Database Consortium (LIDC) and Image Database Resource Initiative (IDRI)*. Medical Physics.
+- Selvaraju et al. (2017). *Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization*. ICCV.
+- Sundararajan, Taly & Yan (2017). *Axiomatic Attribution for Deep Networks*. ICML.
+- Adebayo et al. (2018). *Sanity Checks for Saliency Maps*. NeurIPS.
