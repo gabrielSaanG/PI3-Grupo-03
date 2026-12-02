@@ -90,15 +90,25 @@ python -m venv .venv
 # Linux / macOS:
 source .venv/bin/activate
 
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 O `requirements.txt` fixa `torch==2.11.0` e `torchvision==0.26.0`, que são as versões do treino oficial. Pelo PyPI, essa instalação vem **sem CUDA** no Windows. Para usar a GPU, instale a build com CUDA **antes** do `requirements.txt`:
 
 ```bash
-pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
-pip install -r requirements.txt
+python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements.txt
 ```
+
+**Versões das outras bibliotecas.** Só `torch` e `torchvision` têm versão fixa. As outras bibliotecas (pandas, NumPy etc.) instalam a versão mais nova compatível, que pode ser diferente da usada pela equipe. Para deixar o ambiente igual ao da equipe (registrado em [`auditoria_dataset/evidencias/ambiente.txt`](auditoria_dataset/evidencias/ambiente.txt)), rode também:
+
+```bash
+python -m pip install pandas==3.0.5
+# só no Python 3.12 ou mais novo (o NumPy 2.5.2 não instala no 3.11):
+python -m pip install numpy==2.5.2
+```
+
+> **Por que `python -m pip` e `python -m jupyter`?** Assim os comandos usam sempre o Python do `.venv`, e também funcionam quando o Windows bloqueia os executáveis `pip.exe` e `jupyter.exe` (por exemplo, com o Controle Inteligente de Aplicativos ligado).
 
 ### 4.3 Onde ficam os dados (`LIDC_DIR`)
 
@@ -132,7 +142,7 @@ A variável só vale no terminal em que foi definida. Se você abrir o Jupyter, 
 2. Abra o notebook e execute tudo (**Run All**):
 
 ```bash
-jupyter notebook notebooks/pipeline_entrega.ipynb
+python -m jupyter notebook notebooks/pipeline_entrega.ipynb
 ```
 
 O notebook **não retreina nada**. Ele carrega a ResNet50 v2, gera Grad-CAM e Integrated Gradients em uma amostra do teste e mostra as tabelas, os gráficos e as sobreposições com a máscara do radiologista.
@@ -148,6 +158,10 @@ python scripts/expand_lidc_dataset.py run --batch-size 25 --max-gb 8 --no-cleanu
 
 Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada para quando o tamanho estimado passa de `--max-gb`. Os arquivos ficam em `data/LIDC-IDRI/` (ou na pasta de `LIDC_DIR`), e os XMLs ficam na subpasta `_xml_official/`. Também é possível baixar a coleção inteira pelo NBIA Data Retriever do TCIA e colocar as pastas `LIDC-IDRI-XXXX` em `data/LIDC-IDRI/`.
 
+> **Teste rápido:** para só conferir se o pipeline funciona, rode o `run` **uma vez** (25 pacientes, cerca de 1,7 GB) e siga para o passo 2. A divisão e os números vão sair diferentes dos oficiais, porque dependem de quais pacientes foram baixados.
+
+> **Se o download do XML falhar:** o `run` começa baixando o pacote de anotações dos radiologistas (`LIDC-XML-only.zip`, 8,6 MB) do site do TCIA, e para sem baixar nada se esse download falhar. Nesse caso, baixe o arquivo pelo navegador em <https://www.cancerimagingarchive.net/wp-content/uploads/LIDC-XML-only.zip> e salve como `data/LIDC-IDRI/_xml_official/LIDC-XML-only.zip` (ou na subpasta `_xml_official/` dentro de `LIDC_DIR`). O script usa o arquivo que já estiver lá. Se uma tentativa anterior parou no meio, apague o `LIDC-XML-only.zip` incompleto antes de rodar de novo.
+
 > **Atenção (números exatos):** a divisão oficial de **559 pacientes (391/84/84)** foi feita na cópia do LIDC da equipe, que tinha **642 pacientes com tomografia** (até perto do paciente `LIDC-IDRI-0754`). Com um conjunto de pacientes diferente, o pipeline roda normalmente, mas a divisão e os números finais mudam. Ver [RNF-02](docs/requisitos.md#requisitos-não-funcionais-rnf).
 
 **Passo 2: rodar o pipeline, nesta ordem.** Todos os comandos são executados na raiz do repositório, com o `.venv` ativado.
@@ -155,14 +169,14 @@ Repita o `run` até baixar todos os pacientes que você quer usar. Cada rodada p
 | # | Comando | O que faz | O que gera |
 |---|---|---|---|
 | 1 | `python scripts/audit_split_leakage.py` | Refaz a divisão por paciente (seed 42) e confere se há sobreposição entre treino, validação e teste | `outputs/sprint3/split_summary.csv`, `split_intersection.csv`, `dicom_index.csv` |
-| 2 | `jupyter nbconvert --to notebook --execute --output-dir outputs/notebooks --ExecutePreprocessor.timeout=-1 archive/notebooks/03-resnet50-sprint3.ipynb` | Treina a ResNet50 v1, que é usada como referência pelo passo 4 (a cópia executada do notebook vai para `outputs/notebooks/`, sem alterar o original) | `models/resnet50/resnet50_sprint3_best.pth` |
+| 2 | `python -m jupyter nbconvert --to notebook --execute --output-dir outputs/notebooks --ExecutePreprocessor.timeout=-1 archive/notebooks/03-resnet50-sprint3.ipynb` | Treina a ResNet50 v1, que é usada como referência pelo passo 4 (a cópia executada do notebook vai para `outputs/notebooks/`, sem alterar o original) | `models/resnet50/resnet50_sprint3_best.pth` |
 | 3 | `python scripts/sprint5_predictions.py --skip-cnn` | Grava o manifesto da divisão e as previsões da v1 com os IDs de cada caso | `outputs/sprint5/split_manifest.csv`, `preds_val_resnet50.csv`, `preds_test_resnet50.csv` |
 | 4 | `python scripts/sprint5_retrain_resnet50.py` | Aplica o rótulo por consenso e treina o **modelo oficial (ResNet50 v2)** | `models/resnet50_v2/best_model.pth`, `outputs/sprint5/split_manifest_v2.csv`, `preds_val_resnet50_v2.csv`, `preds_test_resnet50_v2.csv` |
 | 5 | `python scripts/sprint5_evaluate.py --pred resnet50_v2=outputs/sprint5/preds_test_resnet50_v2.csv --val resnet50_v2=outputs/sprint5/preds_val_resnet50_v2.csv --manifest outputs/sprint5/split_manifest_v2.csv --status provisorio --tag v2_todos` | Calcula as métricas por nódulo com IC 95% por bootstrap de pacientes | `outputs/sprint5/metrics_provisorio_v2_todos.csv` |
 | 6 | `python scripts/sprint5_xai_v2.py` | Gera os mapas (Grad-CAM, IG, aleatório, centrado) e mede IoU, Dice e Pointing Game | `outputs/sprint5/xai_v2_per_case.csv`, `xai_v2_summary.csv`, `xai_v2_threshold_sweep.csv`, figuras em `docs/entrega/figures/` |
 | 7 | `python scripts/sprint6_v2_adebayo.py` (opcional) | Teste de sanidade de Adebayo | `outputs/sprint6/adebayo_v2_*.csv` |
 | 8 | `python scripts/sprint6_v2_shift_pleura.py` (opcional) | Teste de deslocamento e análise de pleura/oclusão | `outputs/sprint6/deslocamento_v2_per_case.csv`, `pleura_v2_per_case.csv` |
-| 9 | `jupyter notebook notebooks/pipeline_entrega.ipynb` | Notebook de entrega (igual ao Caminho A); na primeira execução, ele cria o cache `outputs/sprint5/matched_annotations_cache.pkl` | Tabelas, gráficos e sobreposições |
+| 9 | `python -m jupyter notebook notebooks/pipeline_entrega.ipynb` | Notebook de entrega (igual ao Caminho A); na primeira execução, ele cria o cache `outputs/sprint5/matched_annotations_cache.pkl` | Tabelas, gráficos e sobreposições |
 
 Os passos 2 e 4 são os mais demorados, porque treinam redes. Os outros usam só inferência.
 
