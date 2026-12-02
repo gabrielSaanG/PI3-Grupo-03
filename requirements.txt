@@ -11,3 +11,5 @@ opencv-python
 pydicom
 captum
 scipy
+nbformat
+jupyter
